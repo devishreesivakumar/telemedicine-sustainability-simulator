@@ -670,6 +670,130 @@ def show_results_page():
         )
 
     # ---------------------------------------------
+    # SUSTAINABILITY VERDICT
+    # ---------------------------------------------
+
+    st.divider()
+    st.header("🌍 6. Sustainability verdict")
+
+    st.write(
+        "Each remote or hybrid pathway is compared against "
+        "P1 (face-to-face care), which acts as the baseline."
+    )
+
+    baseline = df[df["Pathway"] == "P1 - Face-to-face"].iloc[0]
+
+    for _, pathway in df.iterrows():
+
+        name = pathway["Pathway"]
+
+        if name == "P1 - Face-to-face":
+            continue
+
+        with st.container(border=True):
+
+            st.subheader(name)
+
+            if not pathway["Admissible"]:
+                st.error(
+                    "NOT ADMISSIBLE: This pathway did not pass "
+                    "the current clinical or accessibility checks."
+                )
+                st.write(
+                    "Its sustainability figures are shown for "
+                    "comparison only and should not be used to "
+                    "recommend this pathway."
+                )
+                continue
+
+            env_better = (
+                pathway["Environmental impact"]
+                < baseline["Environmental impact"]
+            )
+
+            cost_better = (
+                pathway["Economic cost"]
+                < baseline["Economic cost"]
+            )
+
+            env_difference = (
+                (baseline["Environmental impact"]
+                 - pathway["Environmental impact"])
+                / baseline["Environmental impact"] * 100
+                if baseline["Environmental impact"] > 0 else 0
+            )
+
+            cost_difference = (
+                (baseline["Economic cost"]
+                 - pathway["Economic cost"])
+                / baseline["Economic cost"] * 100
+                if baseline["Economic cost"] > 0 else 0
+            )
+
+            col1, col2 = st.columns(2)
+
+            with col1:
+                st.metric(
+                    "Environmental impact",
+                    f"{pathway['Environmental impact']:.2f} kg CO₂e",
+                    f"{env_difference:+.1f}% vs P1"
+                    if env_better else
+                    f"{env_difference:+.1f}% vs P1",
+                    delta_color="normal"
+                )
+
+            with col2:
+                st.metric(
+                    "Economic cost",
+                    f"€{pathway['Economic cost']:.2f}",
+                    f"{cost_difference:+.1f}% vs P1",
+                    delta_color="normal"
+                )
+
+            if env_better and cost_better:
+
+                st.success(
+                    "POTENTIALLY MORE SUSTAINABLE: "
+                    "Lower environmental impact and lower "
+                    "economic cost than face-to-face care."
+                )
+
+            elif env_better and not cost_better:
+
+                st.warning(
+                    "TRADE-OFF: Lower environmental impact, "
+                    "but higher economic cost."
+                )
+
+            elif not env_better and cost_better:
+
+                st.warning(
+                    "TRADE-OFF: Lower economic cost, "
+                    "but higher environmental impact."
+                )
+
+            else:
+
+                st.error(
+                    "NO SUSTAINABILITY ADVANTAGE: Neither "
+                    "environmental impact nor economic cost "
+                    "is lower than the face-to-face baseline."
+                )
+
+            st.caption(
+                "Clinical and accessibility eligibility passed. "
+                "Social sustainability is not yet fully quantified."
+            )
+
+    st.info(
+        "Interpretation rule: A remote or hybrid pathway is labelled "
+        "'potentially more sustainable' only when it passes the "
+        "eligibility checks and performs better on BOTH measured "
+        "environmental and economic indicators. This is a provisional "
+        "model rule, not a universal definition of sustainability."
+    )
+
+    # ---------------------------------------------
     # MODEL LIMITATIONS
     # ---------------------------------------------
 
