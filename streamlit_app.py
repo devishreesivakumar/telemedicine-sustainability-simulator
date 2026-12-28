@@ -2,103 +2,75 @@
 import streamlit as st
 import pandas as pd
 
+# =====================================================
+# PAGE CONFIGURATION
+# =====================================================
+
 st.set_page_config(
-    page_title="Telemedicine Sustainability Simulator",
+    page_title="CarePath | Sustainability Simulator",
     page_icon="🏥",
     layout="wide"
 )
 
-st.title("🏥 Telemedicine Sustainability Decision Simulator")
-st.write(
-    "Compare face-to-face, remote and hybrid outpatient care pathways "
-    "across environmental, economic and social dimensions."
-)
+# =====================================================
+# DESIGN
+# =====================================================
 
-st.info(
-    "Academic prototype: values and assumptions are illustrative, "
-    "not clinically validated. This tool does not make real patient-care decisions."
-)
+st.markdown("""
+<style>
+    .main {background-color: #f7f9fc;}
+    .block-container {
+        padding-top: 2rem;
+        padding-bottom: 3rem;
+        max-width: 1200px;
+    }
+    .hero {
+        padding: 28px;
+        border-radius: 18px;
+        background: linear-gradient(120deg, #123b50, #267b78);
+        color: white;
+        margin-bottom: 24px;
+    }
+    .hero h1 {color: white; margin-bottom: 8px;}
+    .hero p {color: #e4f2f3;}
+    .section-card {
+        background: white;
+        padding: 18px;
+        border-radius: 14px;
+        border: 1px solid #e5eaf0;
+        margin-bottom: 12px;
+    }
+    div.stButton > button,
+    div.stFormSubmitButton > button {
+        border-radius: 10px;
+        min-height: 45px;
+        font-weight: 600;
+    }
+</style>
+""", unsafe_allow_html=True)
 
-# ---------------- INPUT FORM ----------------
+# =====================================================
+# SESSION STATE
+# =====================================================
 
-st.header("1. Enter scenario details")
+if "page" not in st.session_state:
+    st.session_state.page = "input"
 
-with st.form("scenario_form"):
+if "scenario" not in st.session_state:
+    st.session_state.scenario = None
 
-    st.subheader("Patient and appointment")
+if "results" not in st.session_state:
+    st.session_state.results = None
 
-    distance = st.number_input(
-        "Round-trip travel distance (km)",
-        min_value=0.0, value=48.0, step=1.0
-    )
 
-    transport = st.selectbox(
-        "Main transport mode",
-        ["Car", "Bus", "Train", "Walking / Cycling"]
-    )
+# =====================================================
+# CALCULATION FUNCTION
+# =====================================================
 
-    digital_access = st.selectbox(
-        "Does the patient have suitable internet access?",
-        ["Yes", "No"]
-    )
+def calculate_results(x):
 
-    device_access = st.selectbox(
-        "Does the patient have a suitable device?",
-        ["Yes", "No"]
-    )
-
-    language_support = st.selectbox(
-        "Is language support available if needed?",
-        ["Yes", "No", "Not needed"]
-    )
-
-    st.subheader("Clinical and technical suitability")
-
-    remote_suitable = st.selectbox(
-        "Is remote assessment clinically suitable?",
-        ["Yes", "No", "Uncertain"]
-    )
-
-    image_quality = st.selectbox(
-        "Can suitable diagnostic images be obtained remotely?",
-        ["Yes", "No", "Not applicable", "Uncertain"]
-    )
-
-    physical_exam = st.selectbox(
-        "Is a physical examination required?",
-        ["Yes", "No", "Uncertain"]
-    )
-
-    privacy = st.selectbox(
-        "Can the patient access a private setting?",
-        ["Yes", "No"]
-    )
-
-    st.subheader("Model assumptions")
-
-    conversion_rate = st.slider(
-        "Remote-to-in-person conversion rate (%)",
-        0, 100, 15
-    )
-
-    consultation_time = st.number_input(
-        "Consultation time (minutes)",
-        min_value=5, max_value=120, value=20
-    )
-
-    staff_time = st.number_input(
-        "Staff time per consultation (minutes)",
-        min_value=5, max_value=120, value=25
-    )
-
-    submitted = st.form_submit_button(
-        "Calculate and compare pathways"
-    )
-
-# ---------------- CALCULATIONS ----------------
-
-if submitted:
-
+    # Illustrative transport emission factors:
+    # kg CO2e per passenger-km
     emission_factors = {
         "Car": 0.1255,
         "Bus": 0.08,
@@ -106,121 +78,629 @@ if submitted:
         "Walking / Cycling": 0.0
     }
 
-    emission_factor = emission_factors[transport]
+    ef = emission_factors[x["transport"]]
 
-    # Illustrative model assumptions
-    clinic_energy = 0.5
-    digital_impact = 0.15
-    staff_cost_per_min = 0.50
-    travel_cost_per_km = 0.25
-    platform_cost = 1.00
+    # Illustrative economic assumptions
+    travel_cost_km = 0.25
+    staff_cost_min = 0.50
 
-    travel_emissions = distance * emission_factor
+    # Illustrative environmental assumptions
+    clinic_energy = 0.50
+    remote_digital = 0.15
+    hybrid_digital = 0.12
+    assisted_site_energy = 0.20
 
-    face_to_face_emissions = travel_emissions + clinic_energy
+    # Basic face-to-face pathway
+    p1_env = x["distance"] * ef + clinic_energy
 
-    remote_emissions = digital_impact
-
-    conversion = conversion_rate / 100
-
-    remote_total_emissions = (
-        remote_emissions
-        + conversion * face_to_face_emissions
+    p1_cost = (
+        x["distance"] * travel_cost_km
+        + x["staff_time"] * staff_cost_min
     )
 
-    face_to_face_cost = (
-        distance * travel_cost_per_km
-        + staff_time / 60 * staff_cost_per_min
+    staff_cost = x["staff_time"] * staff_cost_min
+
+    # Combined probability of escalation:
+    # either technical failure or conversion to in-person.
+    def escalation(conv, failure):
+        return 1 - (1 - conv) * (1 - failure)
+
+    # Remote pathways
+    p2_escalation = escalation(
+        x["p2_conversion"], x["p2_failure"]
     )
 
-    remote_cost = (
-        platform_cost
-        + staff_time / 60 * staff_cost_per_min
-        + conversion * distance * travel_cost_per_km
+    p3_escalation = escalation(
+        x["p3_conversion"], x["p3_failure"]
     )
 
-    # ---------------- ELIGIBILITY GATES ----------------
+    p2_env = remote_digital + p2_escalation * p1_env
+    p3_env = remote_digital + 0.05 + p3_escalation * p1_env
 
-    clinical_ok = (
-        remote_suitable == "Yes"
-        and physical_exam == "No"
-        and image_quality in ["Yes", "Not applicable"]
+    p2_cost = (
+        staff_cost + 1.00
+        + p2_escalation * p1_cost
     )
 
-    access_ok = (
-        digital_access == "Yes"
-        and device_access == "Yes"
-        and language_support in ["Yes", "Not needed"]
-        and privacy == "Yes"
+    p3_cost = (
+        staff_cost + 0.50 + 0.25
+        + p3_escalation * p1_cost
     )
 
-    remote_admissible = clinical_ok and access_ok
+    # Hybrid pathway:
+    # travel to a nearby assisted capture site,
+    # followed by remote specialist review.
+    p4_escalation = escalation(
+        x["p4_conversion"], x["p4_failure"]
+    )
 
-    # ---------------- RESULTS ----------------
+    p4_env = (
+        x["local_distance"] * ef
+        + assisted_site_energy
+        + hybrid_digital
+        + p4_escalation * p1_env
+    )
 
-    st.header("2. Simulator results")
+    p4_cost = (
+        x["local_distance"] * travel_cost_km
+        + staff_cost + 0.75
+        + p4_escalation * p1_cost
+    )
 
-    st.subheader("Environmental comparison")
+    # -------------------------------------------------
+    # CLINICAL AND ACCESSIBILITY ELIGIBILITY
+    # -------------------------------------------------
 
-    col1, col2 = st.columns(2)
+    common_clinical = (
+        x["remote_suitable"] == "Yes"
+        and x["physical_exam"] == "No"
+    )
 
-    with col1:
-        st.metric(
-            "Face-to-face impact",
-            f"{face_to_face_emissions:.2f} kg CO₂e"
-        )
+    common_support = (
+        x["language_support"] == "Yes"
+        and x["privacy"] == "Yes"
+    )
 
-    with col2:
-        st.metric(
-            "Remote-first expected impact",
-            f"{remote_total_emissions:.2f} kg CO₂e"
-        )
+    p1_eligible = True
 
-    st.subheader("Economic comparison")
+    p2_eligible = (
+        common_clinical
+        and x["diagnostic_images"] == "Yes"
+        and x["internet"] == "Yes"
+        and x["device"] == "Yes"
+        and common_support
+    )
 
-    col1, col2 = st.columns(2)
+    p3_eligible = (
+        common_clinical
+        and x["smartphone_images"] == "Yes"
+        and x["internet"] == "Yes"
+        and x["device"] == "Yes"
+        and common_support
+    )
 
-    with col1:
-        st.metric("Face-to-face cost", f"€{face_to_face_cost:.2f}")
+    p4_eligible = (
+        common_clinical
+        and x["trained_capture"] == "Yes"
+        and x["assisted_site"] == "Yes"
+        and common_support
+    )
 
-    with col2:
-        st.metric("Remote-first cost", f"€{remote_cost:.2f}")
+    # -------------------------------------------------
+    # RESULTS TABLE
+    # -------------------------------------------------
 
-    st.subheader("Clinical and accessibility assessment")
+    data = [
+        {
+            "Pathway": "P1 - Face-to-face",
+            "Environmental impact": p1_env,
+            "Economic cost": p1_cost,
+            "Admissible": p1_eligible
+        },
+        {
+            "Pathway": "P2 - Diagnostic-grade remote",
+            "Environmental impact": p2_env,
+            "Economic cost": p2_cost,
+            "Admissible": p2_eligible
+        },
+        {
+            "Pathway": "P3 - Smartphone remote",
+            "Environmental impact": p3_env,
+            "Economic cost": p3_cost,
+            "Admissible": p3_eligible
+        },
+        {
+            "Pathway": "P4 - Assisted hybrid",
+            "Environmental impact": p4_env,
+            "Economic cost": p4_cost,
+            "Admissible": p4_eligible
+        }
+    ]
 
+    df = pd.DataFrame(data)
+
+    return df
+
+
+# =====================================================
+# SCREEN 1: INPUT PAGE
+# =====================================================
+
+def show_input_page():
+
+    st.markdown("""
+    <div class="hero">
+        <h1>🏥 CarePath Sustainability Simulator</h1>
+        <p>
+        Compare outpatient care pathways across environmental,
+        economic, social and clinical dimensions.
+        </p>
+    </div>
+    """, unsafe_allow_html=True)
+
+    st.info(
+        "Academic decision-support prototype. Enter hypothetical "
+        "or anonymised scenario information. Do not enter patient names "
+        "or identifying information."
+    )
+
+    st.progress(0.25, text="Step 1 of 2 · Scenario information")
+
+    st.header("Scenario information")
     st.write(
-        "Clinical suitability:",
-        "Pass" if clinical_ok else "Does not pass / needs review"
+        "Complete the sections below. Your inputs will be collected "
+        "together before the results page is displayed."
     )
 
-    st.write(
-        "Digital accessibility:",
-        "Pass" if access_ok else "Does not pass"
-    )
+    with st.form("scenario_form"):
 
-    st.subheader("3. Decision")
+        # ---------------------------------------------
+        # SECTION 1
+        # ---------------------------------------------
 
-    if remote_admissible:
-        if remote_total_emissions < face_to_face_emissions:
-            st.success(
-                "Remote care is admissible and has a lower illustrative "
-                "environmental impact."
+        st.subheader("🚗 1. Patient and travel details")
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+            distance = st.number_input(
+                "Round-trip distance to hospital (km)",
+                min_value=0.0,
+                value=48.0,
+                step=1.0
             )
-        else:
-            st.info(
-                "Remote care is admissible, but face-to-face care has a "
-                "lower illustrative environmental impact."
+
+            transport = st.selectbox(
+                "Main transport mode",
+                ["Car", "Bus", "Train", "Walking / Cycling"]
             )
-    else:
-        st.warning(
-            "Remote care is not currently admissible based on the entered "
-            "clinical or accessibility criteria. Consider face-to-face "
-            "assessment or an assisted hybrid pathway."
+
+        with col2:
+            local_distance = st.number_input(
+                "Round-trip distance to nearby assisted site (km)",
+                min_value=0.0,
+                value=10.0,
+                step=1.0
+            )
+
+            assisted_site = st.selectbox(
+                "Is an assisted capture site available?",
+                ["Yes", "No"]
+            )
+
+        st.divider()
+
+        # ---------------------------------------------
+        # SECTION 2
+        # ---------------------------------------------
+
+        st.subheader("💻 2. Digital access and accessibility")
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+            internet = st.selectbox(
+                "Does the patient have suitable internet access?",
+                ["Yes", "No"]
+            )
+
+            device = st.selectbox(
+                "Does the patient have a suitable device?",
+                ["Yes", "No"]
+            )
+
+        with col2:
+            language_support = st.selectbox(
+                "Is language support available if needed?",
+                ["Yes", "No"]
+            )
+
+            privacy = st.selectbox(
+                "Can a private setting be accessed?",
+                ["Yes", "No"]
+            )
+
+        st.divider()
+
+        # ---------------------------------------------
+        # SECTION 3
+        # ---------------------------------------------
+
+        st.subheader("🩺 3. Clinical suitability and imaging")
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+            remote_suitable = st.selectbox(
+                "Is remote assessment clinically suitable?",
+                ["Yes", "No", "Uncertain"]
+            )
+
+            physical_exam = st.selectbox(
+                "Is a physical examination required?",
+                ["No", "Yes", "Uncertain"]
+            )
+
+            diagnostic_images = st.selectbox(
+                "Can diagnostic-grade images be obtained?",
+                ["Yes", "No", "Uncertain"]
+            )
+
+        with col2:
+            smartphone_images = st.selectbox(
+                "Are smartphone images suitable for this assessment?",
+                ["Yes", "No", "Uncertain"]
+            )
+
+            trained_capture = st.selectbox(
+                "Can trained personnel capture suitable images?",
+                ["Yes", "No", "Uncertain"]
+            )
+
+        st.divider()
+
+        # ---------------------------------------------
+        # SECTION 4
+        # ---------------------------------------------
+
+        st.subheader("⚙️ 4. Model parameters")
+
+        st.caption(
+            "These are scenario assumptions. They can be changed "
+            "to test different situations."
         )
+
+        consultation_time = st.number_input(
+            "Consultation duration (minutes)",
+            min_value=5,
+            max_value=120,
+            value=20
+        )
+
+        staff_time = st.number_input(
+            "Total staff time per pathway episode (minutes)",
+            min_value=5,
+            max_value=180,
+            value=25
+        )
+
+        st.markdown("**P2 – Diagnostic-grade remote pathway**")
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+            p2_conversion = st.slider(
+                "P2 conversion to in-person (%)",
+                0, 100, 15
+            )
+
+        with col2:
+            p2_failure = st.slider(
+                "P2 technical failure (%)",
+                0, 100, 5
+            )
+
+        st.markdown("**P3 – Smartphone remote pathway**")
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+            p3_conversion = st.slider(
+                "P3 conversion to in-person (%)",
+                0, 100, 20
+            )
+
+        with col2:
+            p3_failure = st.slider(
+                "P3 technical failure (%)",
+                0, 100, 10
+            )
+
+        st.markdown("**P4 – Assisted hybrid pathway**")
+
+        col1, col2 = st.columns(2)
+
+        with col1:
+            p4_conversion = st.slider(
+                "P4 conversion to in-person (%)",
+                0, 100, 10
+            )
+
+        with col2:
+            p4_failure = st.slider(
+                "P4 technical failure (%)",
+                0, 100, 5
+            )
+
+        st.divider()
+
+        submitted = st.form_submit_button(
+            "Calculate results →",
+            type="primary",
+            use_container_width=True
+        )
+
+    # ---------------------------------------------
+    # FORM SUBMISSION
+    # ---------------------------------------------
+
+    if submitted:
+
+        scenario = {
+            "distance": distance,
+            "local_distance": local_distance,
+            "transport": transport,
+            "internet": internet,
+            "device": device,
+            "language_support": language_support,
+            "privacy": privacy,
+            "assisted_site": assisted_site,
+            "remote_suitable": remote_suitable,
+            "physical_exam": physical_exam,
+            "diagnostic_images": diagnostic_images,
+            "smartphone_images": smartphone_images,
+            "trained_capture": trained_capture,
+            "consultation_time": consultation_time,
+            "staff_time": staff_time,
+            "p2_conversion": p2_conversion / 100,
+            "p2_failure": p2_failure / 100,
+            "p3_conversion": p3_conversion / 100,
+            "p3_failure": p3_failure / 100,
+            "p4_conversion": p4_conversion / 100,
+            "p4_failure": p4_failure / 100
+        }
+
+        st.session_state.scenario = scenario
+        st.session_state.results = calculate_results(scenario)
+        st.session_state.page = "results"
+        st.rerun()
+
+
+# =====================================================
+# SCREEN 2: RESULTS PAGE
+# =====================================================
+
+def show_results_page():
+
+    x = st.session_state.scenario
+    df = st.session_state.results
+
+    st.markdown("""
+    <div class="hero">
+        <h1>📊 Your Simulation Results</h1>
+        <p>
+        Four care pathways compared using your submitted scenario.
+        </p>
+    </div>
+    """, unsafe_allow_html=True)
+
+    st.progress(1.0, text="Step 2 of 2 · Results and comparison")
+
+    if st.button("← Edit scenario inputs"):
+        st.session_state.page = "input"
+        st.rerun()
+
+    st.divider()
+
+    # ---------------------------------------------
+    # OVERVIEW
+    # ---------------------------------------------
+
+    st.header("1. Pathway comparison")
 
     st.caption(
-        "This is a simplified prototype. Hybrid pathways, full lifecycle "
-        "device impacts, waiting time, caregiver burden and detailed staff "
-        "resources will be added in the next development stage."
+        "All figures are illustrative model outputs, not measured "
+        "hospital data."
     )
 
+    display_df = df.copy()
+
+    display_df["Environmental impact"] = display_df[
+        "Environmental impact"
+    ].map(lambda v: f"{v:.2f} kg CO₂e")
+
+    display_df["Economic cost"] = display_df[
+        "Economic cost"
+    ].map(lambda v: f"€{v:.2f}")
+
+    display_df["Admissible"] = display_df[
+        "Admissible"
+    ].map(lambda v: "Yes" if v else "No")
+
+    st.dataframe(
+        display_df,
+        hide_index=True,
+        use_container_width=True
+    )
+
+    # ---------------------------------------------
+    # ENVIRONMENTAL
+    # ---------------------------------------------
+
+    st.divider()
+    st.header("🌱 2. Environmental assessment")
+
+    st.write(
+        "Expected environmental impact per completed care episode."
+    )
+
+    st.bar_chart(
+        df.set_index("Pathway")["Environmental impact"],
+        y_label="kg CO₂e"
+    )
+
+    eligible = df[df["Admissible"]]
+
+    if not eligible.empty:
+        best_env = eligible.loc[
+            eligible["Environmental impact"].idxmin()
+        ]
+
+        st.success(
+            f"Lowest illustrative environmental impact among "
+            f"admissible pathways: {best_env['Pathway']} "
+            f"({best_env['Environmental impact']:.2f} kg CO₂e)."
+        )
+
+    # ---------------------------------------------
+    # ECONOMIC
+    # ---------------------------------------------
+
+    st.divider()
+    st.header("💶 3. Economic assessment")
+
+    st.write("Illustrative expected cost per completed care episode.")
+
+    st.bar_chart(
+        df.set_index("Pathway")["Economic cost"],
+        y_label="Cost (€)"
+    )
+
+    if not eligible.empty:
+        best_cost = eligible.loc[
+            eligible["Economic cost"].idxmin()
+        ]
+
+        st.info(
+            f"Lowest illustrative cost among admissible pathways: "
+            f"{best_cost['Pathway']} "
+            f"(€{best_cost['Economic cost']:.2f})."
+        )
+
+    # ---------------------------------------------
+    # SOCIAL AND CLINICAL
+    # ---------------------------------------------
+
+    st.divider()
+    st.header("👥 4. Social and clinical assessment")
+
+    st.write(
+        "Clinical suitability and accessibility are eligibility "
+        "checks. A low cost or environmental impact cannot override "
+        "a failed clinical or access check."
+    )
+
+    for _, r in df.iterrows():
+
+        with st.expander(r["Pathway"]):
+
+            if r["Admissible"]:
+                st.success(
+                    "Passes the current simplified eligibility checks."
+                )
+            else:
+                st.warning(
+                    "Does not pass the current simplified eligibility checks."
+                )
+
+            if r["Pathway"] == "P1 - Face-to-face":
+                st.write(
+                    "In-person assessment is the baseline pathway. "
+                    "Its clinical suitability still depends on the "
+                    "real clinical situation."
+                )
+
+            elif r["Pathway"] == "P2 - Diagnostic-grade remote":
+                st.write(
+                    "Requires remote clinical suitability, diagnostic-grade "
+                    "images, patient internet and device access, language "
+                    "support and privacy."
+                )
+
+            elif r["Pathway"] == "P3 - Smartphone remote":
+                st.write(
+                    "Requires remote clinical suitability, suitable "
+                    "smartphone images, patient internet and device access, "
+                    "language support and privacy."
+                )
+
+            else:
+                st.write(
+                    "Requires remote clinical suitability, trained image "
+                    "capture at an available assisted site, language "
+                    "support and privacy."
+                )
+
+    # ---------------------------------------------
+    # DECISION SUMMARY
+    # ---------------------------------------------
+
+    st.divider()
+    st.header("5. Decision summary")
+
+    if eligible.empty:
+        st.error(
+            "No pathway passed the simplified eligibility checks. "
+            "Clinical review is needed before comparing pathway options."
+        )
+    else:
+        st.write(
+            "The following pathways passed the current simplified "
+            "eligibility checks:"
+        )
+
+        for name in eligible["Pathway"]:
+            st.write(f"✓ {name}")
+
+        st.info(
+            "There is no single overall winner in this prototype. "
+            "Environmental impact, economic cost and social/clinical "
+            "eligibility are reported separately. A final decision "
+            "requires clinical judgement and evidence-based parameters."
+        )
+
+    # ---------------------------------------------
+    # MODEL LIMITATIONS
+    # ---------------------------------------------
+
+    with st.expander("Model assumptions and limitations"):
+
+        st.write("""
+        - All environmental and economic parameter values are illustrative.
+        - The model uses simplified transport emission factors.
+        - Digital infrastructure and device impacts are represented by
+          simplified fixed values.
+        - Conversion and technical failure are treated as independent
+          events in the combined escalation probability.
+        - The model does not yet include detailed caregiver burden,
+          waiting time, privacy scoring, staff travel or full device
+          life-cycle assessment.
+        - Social and clinical checks are simplified eligibility gates,
+          not validated clinical rules.
+        - Results should not be used to make real patient-care decisions.
+        """)
+
+    st.caption(
+        "CarePath · Academic prototype · For hypothetical or anonymised "
+        "scenario analysis only."
+    )
+
+
+# =====================================================
+# DISPLAY THE CORRECT SCREEN
+# =====================================================
+
+if st.session_state.page == "input":
+    show_input_page()
+else:
+    show_results_page()
