@@ -1,13 +1,13 @@
 
 import streamlit as st
 import pandas as pd
-
+import altair as alt
 # =====================================================
 # PAGE CONFIGURATION
 # =====================================================
 
 st.set_page_config(
-    page_title="CarePath | Sustainability Simulator",
+    page_title="Teledermatology Sustainability Simulator",
     page_icon="🏥",
     layout="wide"
 )
@@ -669,128 +669,285 @@ def show_results_page():
             "requires clinical judgement and evidence-based parameters."
         )
 
+    
     # ---------------------------------------------
-    # SUSTAINABILITY VERDICT
+    # OVERALL SUSTAINABILITY VERDICT
     # ---------------------------------------------
 
     st.divider()
-    st.header("🌍 6. Sustainability verdict")
-
-    st.write(
-        "Each remote or hybrid pathway is compared against "
-        "P1 (face-to-face care), which acts as the baseline."
-    )
+    st.header("🌍 6. Overall sustainability verdict")
 
     baseline = df[df["Pathway"] == "P1 - Face-to-face"].iloc[0]
 
-    for _, pathway in df.iterrows():
+    remote = df[
+        df["Pathway"].str.startswith(("P2", "P3"))
+    ]
 
-        name = pathway["Pathway"]
+    eligible_remote = remote[remote["Admissible"]]
 
-        if name == "P1 - Face-to-face":
-            continue
+    st.caption(
+        "P2 and P3 are telemedicine pathways. P4 is assessed "
+        "separately as a hybrid pathway. P1 is the face-to-face baseline."
+    )
 
-        with st.container(border=True):
+    if eligible_remote.empty:
 
-            st.subheader(name)
+        st.error(
+            "TELEMEDICINE IS NOT CURRENTLY ADMISSIBLE. "
+            "Neither remote pathway passed the simplified "
+            "clinical and accessibility checks. Sustainability "
+            "cannot override these checks."
+        )
 
-            if not pathway["Admissible"]:
-                st.error(
-                    "NOT ADMISSIBLE: This pathway did not pass "
-                    "the current clinical or accessibility checks."
-                )
-                st.write(
-                    "Its sustainability figures are shown for "
-                    "comparison only and should not be used to "
-                    "recommend this pathway."
-                )
-                continue
+    else:
 
-            env_better = (
-                pathway["Environmental impact"]
-                < baseline["Environmental impact"]
+        both_better = eligible_remote[
+            (eligible_remote["Environmental impact"]
+             < baseline["Environmental impact"])
+            &
+            (eligible_remote["Economic cost"]
+             < baseline["Economic cost"])
+        ]
+
+        trade_off = eligible_remote[
+            (
+                (eligible_remote["Environmental impact"]
+                 < baseline["Environmental impact"])
+                &
+                (eligible_remote["Economic cost"]
+                 >= baseline["Economic cost"])
+            )
+            |
+            (
+                (eligible_remote["Environmental impact"]
+                 >= baseline["Environmental impact"])
+                &
+                (eligible_remote["Economic cost"]
+                 < baseline["Economic cost"])
+            )
+        ]
+
+        if not both_better.empty:
+
+            st.success(
+                "TELEMEDICINE IS POTENTIALLY MORE SUSTAINABLE "
+                "UNDER THE CURRENT MODEL ASSUMPTIONS."
             )
 
-            cost_better = (
-                pathway["Economic cost"]
-                < baseline["Economic cost"]
+            st.write(
+                "At least one admissible telemedicine pathway "
+                "has BOTH lower environmental impact and lower "
+                "economic cost than face-to-face care."
             )
 
-            env_difference = (
-                (baseline["Environmental impact"]
-                 - pathway["Environmental impact"])
-                / baseline["Environmental impact"] * 100
-                if baseline["Environmental impact"] > 0 else 0
+            st.write(
+                "**Pathway(s) meeting both conditions:** "
+                + ", ".join(both_better["Pathway"].tolist())
             )
 
-            cost_difference = (
-                (baseline["Economic cost"]
-                 - pathway["Economic cost"])
-                / baseline["Economic cost"] * 100
-                if baseline["Economic cost"] > 0 else 0
+        elif not trade_off.empty:
+
+            st.warning(
+                "MIXED SUSTAINABILITY RESULTS: "
+                "Telemedicine has an advantage in one measured "
+                "dimension but not both."
             )
 
-            col1, col2 = st.columns(2)
-
-            with col1:
-                st.metric(
-                    "Environmental impact",
-                    f"{pathway['Environmental impact']:.2f} kg CO₂e",
-                    f"{env_difference:+.1f}% vs P1"
-                    if env_better else
-                    f"{env_difference:+.1f}% vs P1",
-                    delta_color="normal"
-                )
-
-            with col2:
-                st.metric(
-                    "Economic cost",
-                    f"€{pathway['Economic cost']:.2f}",
-                    f"{cost_difference:+.1f}% vs P1",
-                    delta_color="normal"
-                )
-
-            if env_better and cost_better:
-
-                st.success(
-                    "POTENTIALLY MORE SUSTAINABLE: "
-                    "Lower environmental impact and lower "
-                    "economic cost than face-to-face care."
-                )
-
-            elif env_better and not cost_better:
-
-                st.warning(
-                    "TRADE-OFF: Lower environmental impact, "
-                    "but higher economic cost."
-                )
-
-            elif not env_better and cost_better:
-
-                st.warning(
-                    "TRADE-OFF: Lower economic cost, "
-                    "but higher environmental impact."
-                )
-
-            else:
-
-                st.error(
-                    "NO SUSTAINABILITY ADVANTAGE: Neither "
-                    "environmental impact nor economic cost "
-                    "is lower than the face-to-face baseline."
-                )
-
-            st.caption(
-                "Clinical and accessibility eligibility passed. "
-                "Social sustainability is not yet fully quantified."
+            st.write(
+                "The model cannot conclude that telemedicine "
+                "is better overall based on the current "
+                "environmental and economic indicators."
             )
+
+        else:
+
+            st.error(
+                "TELEMEDICINE IS NOT MORE SUSTAINABLE "
+                "UNDER THE CURRENT MODEL ASSUMPTIONS."
+            )
+
+            st.write(
+                "No admissible telemedicine pathway has both "
+                "lower environmental impact and lower economic "
+                "cost than face-to-face care."
+            )
+
+    # ---------------------------------------------
+    # HYBRID PATHWAY VERDICT
+    # ---------------------------------------------
+
+    st.subheader("Hybrid pathway assessment")
+
+    hybrid = df[
+        df["Pathway"] == "P4 - Assisted hybrid"
+    ].iloc[0]
+
+    if not hybrid["Admissible"]:
+
+        st.warning(
+            "P4 hybrid care is not admissible under the "
+            "current eligibility checks."
+        )
+
+    elif (
+        hybrid["Environmental impact"]
+        < baseline["Environmental impact"]
+        and hybrid["Economic cost"]
+        < baseline["Economic cost"]
+    ):
+
+        st.success(
+            "P4 HYBRID CARE IS POTENTIALLY MORE SUSTAINABLE "
+            "than face-to-face care on both measured indicators."
+        )
+
+    else:
+
+        st.info(
+            "P4 hybrid care does not have an advantage on "
+            "both measured indicators compared with P1."
+        )
+
+    # ---------------------------------------------
+    # FINAL NUMERICAL COMPARISON
+    # ---------------------------------------------
+
+    st.divider()
+    st.header("📊 7. Final numerical comparison")
+
+    st.write(
+        "The following charts display the calculated numerical "
+        "results for all four pathways."
+    )
+
+    # Environmental chart
+
+    st.subheader("🌱 Environmental impact")
+
+    env_chart = alt.Chart(df).mark_bar().encode(
+        x=alt.X(
+            "Pathway:N",
+            sort=None,
+            title="Care pathway",
+            axis=alt.Axis(labelAngle=-25)
+        ),
+        y=alt.Y(
+            "Environmental impact:Q",
+            title="Impact (kg CO₂e)",
+            scale=alt.Scale(zero=True)
+        ),
+        tooltip=[
+            "Pathway",
+            alt.Tooltip(
+                "Environmental impact:Q",
+                format=".3f",
+                title="kg CO₂e"
+            ),
+            "Admissible"
+        ]
+    )
+
+    env_labels = alt.Chart(df).mark_text(
+        dy=-8,
+        fontSize=12
+    ).encode(
+        x=alt.X("Pathway:N", sort=None),
+        y=alt.Y("Environmental impact:Q"),
+        text=alt.Text("Environmental impact:Q", format=".2f")
+    )
+
+    st.altair_chart(
+        env_chart + env_labels,
+        use_container_width=True
+    )
+
+    # Economic chart
+
+    st.subheader("💶 Economic cost")
+
+    cost_chart = alt.Chart(df).mark_bar().encode(
+        x=alt.X(
+            "Pathway:N",
+            sort=None,
+            title="Care pathway",
+            axis=alt.Axis(labelAngle=-25)
+        ),
+        y=alt.Y(
+            "Economic cost:Q",
+            title="Cost (€)",
+            scale=alt.Scale(zero=True)
+        ),
+        tooltip=[
+            "Pathway",
+            alt.Tooltip(
+                "Economic cost:Q",
+                format=".2f",
+                title="Cost (€)"
+            ),
+            "Admissible"
+        ]
+    )
+
+    cost_labels = alt.Chart(df).mark_text(
+        dy=-8,
+        fontSize=12
+    ).encode(
+        x=alt.X("Pathway:N", sort=None),
+        y=alt.Y("Economic cost:Q"),
+        text=alt.Text("Economic cost:Q", format=".2f")
+    )
+
+    st.altair_chart(
+        cost_chart + cost_labels,
+        use_container_width=True
+    )
+
+    # ---------------------------------------------
+    # EXACT NUMERICAL VALUES AND DIFFERENCES
+    # ---------------------------------------------
+
+    st.subheader("📋 Numerical results against baseline")
+
+    comparison = df.copy()
+
+    comparison["Environmental change (%)"] = (
+        (comparison["Environmental impact"]
+         - baseline["Environmental impact"])
+        / baseline["Environmental impact"] * 100
+        if baseline["Environmental impact"] != 0
+        else 0
+    )
+
+    comparison["Economic change (%)"] = (
+        (comparison["Economic cost"]
+         - baseline["Economic cost"])
+        / baseline["Economic cost"] * 100
+        if baseline["Economic cost"] != 0
+        else 0
+    )
+
+    st.dataframe(
+        comparison.style.format({
+            "Environmental impact": "{:.3f} kg CO₂e",
+            "Economic cost": "€{:.2f}",
+            "Environmental change (%)": "{:+.1f}%",
+            "Economic change (%)": "{:+.1f}%"
+        }),
+        hide_index=True,
+        use_container_width=True
+    )
+
+    st.caption(
+        "Negative percentage = lower impact or cost than P1. "
+        "Positive percentage = higher impact or cost than P1. "
+        "All results are per modelled care episode."
+    )
 
     st.info(
-        "Interpretation rule: A remote or hybrid pathway is labelled "
-        "'potentially more sustainable' only when it passes the "
-        "eligibility checks and performs better on BOTH measured "
-        "environmental and economic indicators. This is a provisional "
-        "model rule, not a universal definition of sustainability."
+        "Important: 'Potentially more sustainable' is a provisional "
+        "two-indicator conclusion, not proof of complete sustainability. "
+        "Social sustainability, clinical validation and full lifecycle "
+        "environmental impacts still require further assessment."
     )
 
     # ---------------------------------------------
