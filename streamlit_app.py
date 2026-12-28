@@ -229,7 +229,7 @@ def show_input_page():
 
     st.markdown("""
     <div class="hero">
-        <h1>🏥 CarePath Sustainability Simulator</h1>
+        <h1>🏥 Teledermatology Sustainability Simulator</h1>
         <p>
         Compare outpatient care pathways across environmental,
         economic, social and clinical dimensions.
